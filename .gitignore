@@ -1,0 +1,4 @@
+.trailhandoff/
+__pycache__/
+*.trail
+.env

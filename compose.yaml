@@ -1,0 +1,193 @@
+x-routing-env: &routing
+  TRAIL_CLUSTER_KEY: ${TRAIL_CLUSTER_KEY:-trail-local-synthetic-cluster}
+  TRAIL_API: http://api:8080
+  TRAIL_SIMULATORS: alpha=http://sim-alpha:8081,beta=http://sim-beta:8081
+  GOMAXPROCS: "2"
+
+x-app: &app
+  image: ${TRAIL_IMAGE:-trailhandoff:local}
+  pull_policy: never
+  networks: [fleet]
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  cpus: 0.45
+  mem_limit: 128m
+  pids_limit: 64
+  stop_grace_period: 8s
+  restart: "no"
+
+x-test: &test
+  image: ${TRAIL_CHECK_IMAGE:-python:3.12-alpine}
+  profiles: [verification]
+  entrypoint: ["python", "-B"]
+  environment:
+    TRAIL_CLUSTER_KEY: ${TRAIL_CLUSTER_KEY:-trail-local-synthetic-cluster}
+  volumes: ["./verify:/verify:ro"]
+  networks: [fleet]
+  cpus: 0.30
+  mem_limit: 96m
+  pids_limit: 32
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  postgres:
+    image: ${TRAIL_PG_IMAGE:-postgres:16-alpine}
+    environment:
+      POSTGRES_USER: trailhandoff
+      POSTGRES_PASSWORD: trail-pg-local
+      POSTGRES_DB: trailhandoff
+    command: ["postgres", "-c", "max_connections=48", "-c", "shared_buffers=24MB"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "trailhandoff", "-d", "trailhandoff"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+    volumes: ["ledger:/var/lib/postgresql/data"]
+    networks: [fleet]
+    cpus: 0.70
+    mem_limit: 280m
+    pids_limit: 96
+
+  rabbit:
+    image: ${TRAIL_RABBIT_IMAGE:-rabbitmq:3.13-alpine}
+    hostname: rabbit
+    environment:
+      RABBITMQ_DEFAULT_USER: trailhandoff
+      RABBITMQ_DEFAULT_PASS: trail-mq-local
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2 +A 4"
+      RABBITMQ_CTL_ERL_ARGS: "+S 1:1 +A 2"
+    volumes: ["broker:/var/lib/rabbitmq"]
+    networks: [fleet]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 3s
+      timeout: 8s
+      retries: 26
+    cpus: 0.7
+    mem_limit: 420m
+    pids_limit: 152
+
+  api:
+    <<: *app
+    build:
+      context: .
+      args:
+        GO_IMAGE: ${TRAIL_GO_IMAGE:-golang:1.24.2-bookworm}
+        GOPROXY: ${TRAIL_GOPROXY:-https://proxy.golang.org,direct}
+    command: ["coordinator"]
+    environment:
+      <<: *routing
+      TRAIL_POSTGRES: postgres://trailhandoff:trail-pg-local@postgres:5432/trailhandoff?sslmode=disable
+      TRAIL_BROKER: amqp://trailhandoff:trail-mq-local@rabbit:5672/
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbit: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "/trailhandoff", "probe", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+
+  sim-alpha:
+    <<: *app
+    user: "0:0"
+    command: ["simulator"]
+    environment:
+      <<: *routing
+      TRAIL_SIMULATOR_ID: alpha
+      TRAIL_JOURNALS: /journals
+      TRAIL_TEST_CONTROLS: ${TRAIL_TEST_CONTROLS:-false}
+    volumes: ["alpha:/journals"]
+    healthcheck:
+      test: ["CMD", "/trailhandoff", "probe", "http://127.0.0.1:8081/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+
+  sim-beta:
+    <<: *app
+    user: "0:0"
+    command: ["simulator"]
+    environment:
+      <<: *routing
+      TRAIL_SIMULATOR_ID: beta
+      TRAIL_JOURNALS: /journals
+      TRAIL_TEST_CONTROLS: ${TRAIL_TEST_CONTROLS:-false}
+    volumes: ["beta:/journals"]
+    healthcheck:
+      test: ["CMD", "/trailhandoff", "probe", "http://127.0.0.1:8081/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+
+  legacy:
+    <<: *app
+    image: ${TRAIL_IMAGE:-trailhandoff:local}-legacy
+    build:
+      context: .
+      args:
+        GO_IMAGE: ${TRAIL_GO_IMAGE:-golang:1.24.2-bookworm}
+        GOPROXY: ${TRAIL_GOPROXY:-https://proxy.golang.org,direct}
+        WORKER_CONTRACT: legacy
+    command: ["worker"]
+    environment:
+      <<: *routing
+      TRAIL_OWNER: legacy
+      TRAIL_WORKER_ID: legacy-1
+      TRAIL_ATTEMPT_TIMEOUT: 25s
+      TRAIL_BROKER: amqp://trailhandoff:trail-mq-local@rabbit:5672/
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "/trailhandoff", "probe", "http://127.0.0.1:8082/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+
+  modern:
+    <<: *app
+    image: ${TRAIL_IMAGE:-trailhandoff:local}-modern
+    build:
+      context: .
+      args:
+        GO_IMAGE: ${TRAIL_GO_IMAGE:-golang:1.24.2-bookworm}
+        GOPROXY: ${TRAIL_GOPROXY:-https://proxy.golang.org,direct}
+        WORKER_CONTRACT: modern
+    command: ["worker"]
+    environment:
+      <<: *routing
+      TRAIL_OWNER: modern
+      TRAIL_WORKER_ID: modern-2
+      TRAIL_ATTEMPT_TIMEOUT: 25s
+      TRAIL_BROKER: amqp://trailhandoff:trail-mq-local@rabbit:5672/
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "/trailhandoff", "probe", "http://127.0.0.1:8082/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+
+  issuer-a:
+    <<: *test
+    command: ["/verify/public.py", "issuer", "crew-a", "fast-a"]
+  issuer-b:
+    <<: *test
+    command: ["/verify/public.py", "issuer", "crew-b", "fast-b"]
+
+  witness:
+    <<: *test
+    command: ["/verify/public.py", "check"]
+
+networks:
+  fleet:
+    internal: true
+
+volumes:
+  ledger:
+  broker:
+  alpha:
+  beta:

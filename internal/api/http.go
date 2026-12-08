@@ -76,7 +76,7 @@ func (h handler) result(w http.ResponseWriter, r *http.Request, result any, err 
 		status = http.StatusNotFound
 	case "forbidden":
 		status = http.StatusForbidden
-	case "conflict", "stale_epoch", "too_late", "out_of_order", "proof_mismatch":
+	case "conflict", "stale_epoch", "too_late", "out_of_order", "proof_mismatch", "manifest_drift":
 		status = http.StatusConflict
 	case "journal_unavailable", "service_unavailable":
 		status = http.StatusServiceUnavailable

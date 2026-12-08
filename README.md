@@ -26,6 +26,23 @@ A queued command can be revoked by its original issuer. The simulator records th
 
 One transaction changes the lane owner and increments its epoch. Multi-lane movements require the expected epoch of every lane. Already granted work retains its authorization and can finish while the new owner handles later work. A new owner can obtain the same grant for recovery. Duplicate physical requests produce the original receipt and record replay observations. Rollback increments the epoch again. Workers claim only under the current lane route. The simulator validates the immutable authorization with the coordinator, applies it to its local journal and synchronizes the file before replying. An executor can retrieve a previously persisted receipt when the original response arrives late.
 
+## Reviewed cutover approvals
+
+A duty operator reviews a batch of lanes across paginated device listings, and a device can join a lane while the review is still in progress. An approval binds the complete route ownership and device membership of every requested lane into an immutable, traceable manifest before the review concludes. The manifest is persisted per approval with a digest per lane and one batch-wide `manifest_digest`; paging over the bound rows uses that fixed snapshot, so a device admitted afterwards never shifts an already reviewed page or silently joins the cutover.
+
+Submitting the approval re-reads every lane and its full device membership inside one serializable transaction and compares it with the bound manifest. If any lane's owner or epoch changed, or any member joined, left, changed lane or changed simulator placement, the whole batch is rejected with `manifest_drift` (HTTP 409) and every lane stays on its original owner and epoch. The response names the first diverging lane and the drift kind. Command state is deliberately outside the comparison: in-flight cleanup grants, revocations and continued issuing do not invalidate the approval, and grants issued before the cutover keep their original epoch authorization.
+
+| Endpoint | Result |
+| --- | --- |
+| `POST /v1/approvals` | Bind an immutable device manifest to a batch of lane moves |
+| `GET /v1/approvals/{approval}` | The bound manifest with per-lane digests |
+| `GET /v1/approvals/{approval}/devices` | Keyset pages over the fixed bound device snapshot |
+| `GET /v1/approvals/{approval}/check` | Revalidate the manifest without moving any lane |
+| `POST /v1/approvals/{approval}/submit` | Atomically apply the batch when the manifest still matches |
+| `POST /v1/approvals/{approval}/abandon` | Retire an approval while retaining its manifest for traceability |
+
+The `approve` CLI mirrors these actions (`bind`, `show`, `devices`, `check`, `submit`, `abandon`). The direct `POST /v1/cutovers` conditional move remains available for movements that do not need a pre-bound manifest.
+
 A coordinator terminal result names the exact physical receipt. Physical receipt and inventory APIs remain independently queryable when the coordinator's data is unavailable. The offline `journal` command can show a stopped simulator's physical state or stream receipts. Opening an active volume offline is rejected while the simulator holds its lock. The application repairs only an incomplete trailing frame on controlled reopen. Complete invalid frames make the affected device unavailable; other devices can proceed.
 
 ## Common endpoints
@@ -36,6 +53,8 @@ A coordinator terminal result names the exact physical receipt. Physical receipt
 | `GET /v1/commands/{id}/history` | Admission, revoke, grant and terminal transitions |
 | `POST /v1/commands/{id}/revoke` | Request a pending cleanup cancellation |
 | `POST /v1/cutovers` | Conditional lane movements |
+| `POST /v1/approvals` | Bind a traceable device manifest to a reviewed batch |
+| `POST /v1/approvals/{approval}/submit` | Apply the batch only while its manifest still matches |
 | `GET /v1/lanes/{lane}/summary` | Current route and granted backlog |
 | `GET /v1/lanes/{lane}/readiness` | Device heads observed under one route epoch |
 | `GET /v1/devices/{device}/commands` | Keyset pages over a fixed submission cut, with live command state |

@@ -33,6 +33,13 @@ func (s Coordinator) Routes() http.Handler {
 	mux.HandleFunc("GET /v1/lanes/{lane}/movements", handleValue(h, s.movements))
 	mux.HandleFunc("POST /v1/cutovers", handleRequest(h, s.move))
 
+	mux.HandleFunc("POST /v1/approvals", handleRequest(h, s.bindApproval))
+	mux.HandleFunc("GET /v1/approvals/{approval}", handleValue(h, s.approval))
+	mux.HandleFunc("GET /v1/approvals/{approval}/devices", handleValue(h, s.approvalDevices))
+	mux.HandleFunc("GET /v1/approvals/{approval}/check", handleValue(h, s.checkApproval))
+	mux.HandleFunc("POST /v1/approvals/{approval}/submit", handleRequest(h, s.submitApproval))
+	mux.HandleFunc("POST /v1/approvals/{approval}/abandon", handleRequest(h, s.abandonApproval))
+
 	mux.HandleFunc("POST /v1/devices", handleRequest(h, s.registerDevice))
 	mux.HandleFunc("GET /v1/devices", handleValue(h, s.devices))
 	mux.HandleFunc("GET /v1/devices/{device}", handleValue(h, s.getDevice))

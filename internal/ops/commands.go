@@ -31,6 +31,7 @@ Operator and issuer commands:
   lane                     show lane pressure and movement history
   readiness                review pending heads across a stable route epoch
   move                     conditional one- or multi-lane cutover
+  approve                  bind a traceable device manifest and submit the batch
   import                   submit a newline-delimited request file
   export                   export coordinator command pages
   audit                    compare coordinator records with physical receipts
@@ -98,6 +99,8 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		run = c.readiness
 	case "move":
 		run = c.move
+	case "approve":
+		run = c.approve
 	case "import":
 		run = c.importRequests
 	case "export":

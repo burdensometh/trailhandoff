@@ -121,6 +121,30 @@ func (c *Client) Move(ctx context.Context, change model.Cutover) ([]model.Moveme
 	return request[[]model.Movement](ctx, c, "POST", "/v1/cutovers", nil, change)
 }
 
+func (c *Client) BindApproval(ctx context.Context, draft model.ApprovalDraft) (model.Approval, error) {
+	return request[model.Approval](ctx, c, "POST", "/v1/approvals", nil, draft)
+}
+
+func (c *Client) Approval(ctx context.Context, id string) (model.Approval, error) {
+	return request[model.Approval](ctx, c, "GET", "/v1/approvals/"+id, nil, nil)
+}
+
+func (c *Client) ApprovalDevices(ctx context.Context, id, cursor string, limit int) (model.ApprovalPage, error) {
+	return request[model.ApprovalPage](ctx, c, "GET", "/v1/approvals/"+id+"/devices", pageQuery(cursor, limit), nil)
+}
+
+func (c *Client) CheckApproval(ctx context.Context, id string) (model.ManifestCheck, error) {
+	return request[model.ManifestCheck](ctx, c, "GET", "/v1/approvals/"+id+"/check", nil, nil)
+}
+
+func (c *Client) SubmitApproval(ctx context.Context, id string) (model.SubmittedCutover, error) {
+	return request[model.SubmittedCutover](ctx, c, "POST", "/v1/approvals/"+id+"/submit", nil, struct{}{})
+}
+
+func (c *Client) AbandonApproval(ctx context.Context, id string) (model.Approval, error) {
+	return request[model.Approval](ctx, c, "POST", "/v1/approvals/"+id+"/abandon", nil, struct{}{})
+}
+
 func (c *Client) Submit(ctx context.Context, in model.Submit) (model.Submission, error) {
 	return request[model.Submission](ctx, c, "POST", "/v1/commands", nil, in)
 }

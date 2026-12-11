@@ -56,21 +56,7 @@ func (s Coordinator) audit(r *http.Request) (model.DeviceAudit, error) {
 	for _, receipt := range report.Rows {
 		physical[receipt.Order] = receipt
 	}
-	for _, command := range entries {
-		receipt, present := physical[command.Order]
-		delete(physical, command.Order)
-		kind := compareEvidence(command, receipt, present)
-		if kind != "" {
-			out.Issues = append(out.Issues, model.ReconcileIssue{Order: command.Order, CommandID: command.ID, Kind: kind})
-		}
-	}
-	for position := start; position <= stop; position++ {
-		if receipt, ok := physical[position]; ok {
-			out.Issues = append(out.Issues, model.ReconcileIssue{
-				Order: position, CommandID: receipt.CommandID, Kind: "unknown_physical_effect",
-			})
-		}
-	}
+	out.Issues = buildAuditIssues(start, stop, entries, physical)
 	if stop < cursor.At {
 		cursor.After = stop
 		out.Next = cursor.Encode()

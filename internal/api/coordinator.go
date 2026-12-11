@@ -38,6 +38,7 @@ func (s Coordinator) Routes() http.Handler {
 	mux.HandleFunc("GET /v1/devices/{device}", handleValue(h, s.getDevice))
 	mux.HandleFunc("GET /v1/devices/{device}/commands", handleValue(h, s.commands))
 	mux.HandleFunc("GET /v1/devices/{device}/audit", handleValue(h, s.audit))
+	s.registerAuditBatchRoutes(mux, h)
 
 	mux.HandleFunc("POST /v1/commands", handleRequest(h, s.submit))
 	mux.HandleFunc("GET /v1/commands/{id}", handleValue(h, s.command))

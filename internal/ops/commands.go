@@ -34,6 +34,7 @@ Operator and issuer commands:
   import                   submit a newline-delimited request file
   export                   export coordinator command pages
   audit                    compare coordinator records with physical receipts
+  audit-batch              freeze one reconciliation batch and resume its fixed differences
   fleet-audit              reconcile a roster with bounded parallelism
   inventory                read the physical retained-sample snapshot
   monitor                  report changing device and lane progress
@@ -104,6 +105,10 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		run = c.export
 	case "audit":
 		run = c.audit
+	case "audit-batch":
+		run = c.auditBatch
+	case "fleet-audit":
+		run = c.fleet
 	case "inventory":
 		run = c.inventory
 	case "monitor":

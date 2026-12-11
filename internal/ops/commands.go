@@ -7,6 +7,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strconv"
+	"strings"
 	"time"
 
 	"trailhandoff/internal/api"
@@ -25,7 +27,7 @@ Services:
 
 Operator and issuer commands:
   commission               initialize a synthetic device and register placement
-  issue                    submit one cleanup
+  issue                    submit one cleanup (--class/--through or repeated --class-limit)
   revoke                   cancel a still-revocable command
   show                     show coordinator state and optional history
   lane                     show lane pressure and movement history
@@ -142,19 +144,75 @@ func (c cli) print(value any) error {
 	return json.NewEncoder(c.out).Encode(value)
 }
 
+type classLimitFlag struct {
+	limits *[]model.ClassLimit
+}
+
+func (f *classLimitFlag) String() string {
+	if f == nil || f.limits == nil {
+		return ""
+	}
+	parts := make([]string, 0, len(*f.limits))
+	for _, limit := range *f.limits {
+		parts = append(parts, fmt.Sprintf("%s:%d", limit.Class, limit.Through))
+	}
+	return strings.Join(parts, ",")
+}
+
+func (f *classLimitFlag) Set(value string) error {
+	rawClass, rawThrough, found := strings.Cut(value, ":")
+	if !found {
+		rawClass, rawThrough, found = strings.Cut(value, "=")
+	}
+	if !found {
+		return fmt.Errorf("class limit must be class:sequence, got %q", value)
+	}
+	class := strings.TrimSpace(rawClass)
+	through, err := strconv.ParseInt(strings.TrimSpace(rawThrough), 10, 64)
+	if err != nil {
+		return fmt.Errorf("class limit ceiling must be a positive sequence: %w", err)
+	}
+	limit := model.ClassLimit{Class: class, Through: through}
+	if err := model.Name(class, "sample class"); err != nil {
+		return err
+	}
+	if through < 1 || through > model.MaxSequence {
+		return model.Fail("invalid", "class limit ceiling must be a positive supported sample sequence")
+	}
+	for _, existing := range *f.limits {
+		if existing.Class == class {
+			return model.Fail("invalid", "class limit for "+class+" was specified more than once")
+		}
+	}
+	*f.limits = append(*f.limits, limit)
+	return nil
+}
+
 func (c cli) issue(args []string) error {
 	f := c.flags("issue")
 	device := f.String("device", "", "device identifier")
 	issuer := f.String("issuer", "", "original issuer identifier")
 	key := f.String("key", "", "stable issuer request key")
-	class := f.String("class", "", "sample class")
+	class := f.String("class", "", "sample class (single-class cleanup)")
 	through := f.Int64("through", 0, "inclusive sample sequence ceiling")
+	var combined []model.ClassLimit
+	classLimits := classLimitFlag{limits: &combined}
+	f.Var(&classLimits, "class-limit", "combined per-class ceiling as class:sequence; repeat for multiple classes")
 	wait := f.Duration("wait", 0, "optional maximum wait for a terminal receipt")
 	if err := parse(f, args); err != nil {
 		return err
 	}
-	in := model.Submit{DeviceID: *device, Issuer: *issuer, Key: *key,
-		Selector: model.Selector{Class: *class, Through: *through}}
+	selector := model.Selector{Class: *class, Through: *through}
+	if len(combined) > 0 {
+		if *class != "" || *through != 0 {
+			return model.Fail("invalid", "--class/--through and repeated --class-limit are mutually exclusive")
+		}
+		if len(combined) < 2 {
+			return model.Fail("invalid", "a combined cleanup needs at least two --class-limit entries")
+		}
+		selector = model.Selector{Classes: combined}
+	}
+	in := model.Submit{DeviceID: *device, Issuer: *issuer, Key: *key, Selector: selector}
 	if err := in.Validate(); err != nil {
 		return err
 	}

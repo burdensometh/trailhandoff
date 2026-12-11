@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/jackc/pgx/v5"
@@ -44,12 +45,17 @@ func (s *Store) RegisterDevice(ctx context.Context, in model.DeviceInput) (model
 }
 
 func (s *Store) Submit(ctx context.Context, in model.Submit) (model.Submission, error) {
+	resolved, err := in.Resolve()
+	if err != nil {
+		return model.Submission{}, err
+	}
+	in = resolved
 	if err := in.Validate(); err != nil {
 		return model.Submission{}, err
 	}
 	var result model.Submission
 	fingerprint := in.Fingerprint()
-	err := transact(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	err = transact(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		// Serialize the replay key across devices before consuming a device order.
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,155))", in.Issuer+":"+in.Key); err != nil {
 			return err
@@ -88,10 +94,19 @@ func (s *Store) Submit(ctx context.Context, in model.Submit) (model.Submission, 
 		if err != nil {
 			return err
 		}
+		primary := in.Selector.Primary()
+		var selectorClasses any
+		if in.Selector.Combined() {
+			encoded, marshalErr := json.Marshal(in.Selector.Classes)
+			if marshalErr != nil {
+				return marshalErr
+			}
+			selectorClasses = encoded
+		}
 		inserted, err := readCommand(tx.QueryRow(ctx, `INSERT INTO commands
-			(id, device_id, lane_id, issuer, request_key, fingerprint, class, through_sequence, device_order, state)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'queued') RETURNING `+fields,
-			id, in.DeviceID, lane, in.Issuer, in.Key, fingerprint, in.Selector.Class, in.Selector.Through, order))
+			(id, device_id, lane_id, issuer, request_key, fingerprint, class, through_sequence, device_order, state, selector_classes)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'queued',$10) RETURNING `+fields,
+			id, in.DeviceID, lane, in.Issuer, in.Key, fingerprint, primary.Class, primary.Through, order, selectorClasses))
 		if err != nil {
 			return err
 		}

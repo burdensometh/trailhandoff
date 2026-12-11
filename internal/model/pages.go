@@ -87,13 +87,14 @@ type DeviceMetrics struct {
 }
 
 type WorkerStats struct {
-	Deliveries  uint64 `json:"deliveries"`
-	Invalid     uint64 `json:"invalid"`
-	Stale       uint64 `json:"stale"`
-	Waiting     uint64 `json:"waiting"`
-	AlreadyDone uint64 `json:"already_done"`
-	Confirmed   uint64 `json:"confirmed"`
-	Errors      uint64 `json:"errors"`
+	Deliveries       uint64 `json:"deliveries"`
+	Invalid          uint64 `json:"invalid"`
+	Stale            uint64 `json:"stale"`
+	Waiting          uint64 `json:"waiting"`
+	AlreadyDone      uint64 `json:"already_done"`
+	Confirmed        uint64 `json:"confirmed"`
+	Errors           uint64 `json:"errors"`
+	ContractRejected uint64 `json:"contract_rejected"`
 }
 
 type PumpStats struct {

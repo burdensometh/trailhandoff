@@ -77,7 +77,7 @@ type scanner interface {
 
 const fields = `id, device_id, lane_id, issuer, request_key, class, through_sequence, device_order, state,
 	COALESCE(token,''), COALESCE(grant_owner,''), COALESCE(grant_epoch,0), COALESCE(disposition,''), issued_at,
-	receipt, created_at, updated_at, fingerprint`
+	receipt, created_at, updated_at, fingerprint, COALESCE(selector_classes,'[]'::jsonb)`
 
 type commandRow struct {
 	Command     model.Command
@@ -91,11 +91,24 @@ func readCommand(row scanner) (commandRow, error) {
 	var grant model.GrantSummary
 	var timeValue *time.Time
 	var raw []byte
-	err := row.Scan(&c.ID, &c.DeviceID, &c.LaneID, &c.Issuer, &c.Key, &c.Selector.Class, &c.Selector.Through,
+	var limitsRaw []byte
+	var primaryClass string
+	var primaryThrough int64
+	err := row.Scan(&c.ID, &c.DeviceID, &c.LaneID, &c.Issuer, &c.Key, &primaryClass, &primaryThrough,
 		&c.Order, &c.Status, &found.Token, &grant.Owner, &grant.Epoch, &grant.Disposition, &timeValue,
-		&raw, &c.CreatedAt, &c.UpdatedAt, &found.Fingerprint)
+		&raw, &c.CreatedAt, &c.UpdatedAt, &found.Fingerprint, &limitsRaw)
 	if err != nil {
 		return found, err
+	}
+	if len(limitsRaw) > 0 && string(limitsRaw) != "[]" && string(limitsRaw) != "null" {
+		var limits []model.ClassLimit
+		if err := json.Unmarshal(limitsRaw, &limits); err != nil {
+			return found, fmt.Errorf("stored selector limits %s: %w", c.ID, err)
+		}
+		c.Selector.Classes = limits
+	} else {
+		c.Selector.Class = primaryClass
+		c.Selector.Through = primaryThrough
 	}
 	if timeValue != nil {
 		grant.IssuedAt = timeValue.UTC()

@@ -96,6 +96,11 @@ func (c cli) importLine(text string) (model.Submission, error) {
 	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return model.Submission{}, model.Fail("invalid", "line contains more than one JSON value")
 	}
+	resolved, err := in.Resolve()
+	if err != nil {
+		return model.Submission{}, err
+	}
+	in = resolved
 	if err := in.Validate(); err != nil {
 		return model.Submission{}, err
 	}

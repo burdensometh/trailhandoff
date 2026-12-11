@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"syscall"
 	"time"
@@ -159,12 +160,18 @@ func (j *journal) evaluate(g model.Grant, recorded time.Time) model.Receipt {
 		return receipt.Seal()
 	}
 	receipt.Outcome = model.Applied
-	for _, sample := range j.seed.Samples {
-		if sample.Class == g.Selector.Class && sample.Sequence <= g.Selector.Through && j.removedAt[sample.ID] == 0 {
-			receipt.Removed = append(receipt.Removed, sample.ID)
+	// A combined cleanup evaluates every class ceiling against the same
+	// immutable seed and records the complete sorted union in this one receipt.
+	// Samples already removed by earlier orders stay excluded via removedAt.
+	for _, limit := range g.Selector.Limits() {
+		for _, sample := range j.seed.Samples {
+			if sample.Class == limit.Class && sample.Sequence <= limit.Through && j.removedAt[sample.ID] == 0 {
+				receipt.Removed = append(receipt.Removed, sample.ID)
+			}
 		}
 	}
 	sort.Strings(receipt.Removed)
+	receipt.Removed = slices.Compact(receipt.Removed)
 	return receipt.Seal()
 }
 

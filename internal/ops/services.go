@@ -144,8 +144,8 @@ func worker(ctx context.Context, log *slog.Logger) error {
 	}
 	w := &executor.Worker{
 		Coordinator: co, Devices: endpoints, Log: log, Deadline: deadline,
-		ReceiptFirst: owner == model.Modern,
-		Consumer:     transport.Consumer{Address: broker, Owner: owner, Worker: id, Parallel: parallel, Log: log},
+		ReceiptFirst: owner == model.Modern, Contract: workerContract,
+		Consumer: transport.Consumer{Address: broker, Owner: owner, Worker: id, Parallel: parallel, Log: log},
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})

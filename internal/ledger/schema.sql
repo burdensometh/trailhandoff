@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS commands (
     fingerprint text NOT NULL,
     class text NOT NULL,
     through_sequence bigint NOT NULL CHECK (through_sequence > 0),
+    selector_classes jsonb,
     device_order bigint NOT NULL CHECK (device_order > 0),
     state text NOT NULL CHECK (state IN ('queued','revoke_pending','granted','applied','cancelled')),
     token text UNIQUE,
@@ -69,3 +70,9 @@ CREATE TABLE IF NOT EXISTS history (
     occurred_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX IF NOT EXISTS history_command_idx ON history (command_id, idx);
+
+-- Upgrade path for volumes created before combined multi-class selectors:
+-- the original class/through_sequence columns keep the first ceiling as a
+-- legacy mirror while selector_classes holds the complete ordered limit list
+-- for combined cleanups (NULL for the original single-class form).
+ALTER TABLE commands ADD COLUMN IF NOT EXISTS selector_classes jsonb;

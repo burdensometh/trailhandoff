@@ -28,16 +28,22 @@ type Worker struct {
 	Log          *slog.Logger
 	Deadline     time.Duration
 	ReceiptFirst bool
+	// Contract is the linked worker release ("portable", "legacy" or
+	// "modern"). A legacy release predates combined multi-class selectors and
+	// must refuse them instead of applying only one class or acknowledging
+	// success.
+	Contract string
 
-	busy       sync.Map
-	deliveries atomic.Uint64
-	invalid    atomic.Uint64
-	stale      atomic.Uint64
-	waiting    atomic.Uint64
-	done       atomic.Uint64
-	confirmed  atomic.Uint64
-	failed     atomic.Uint64
-	online     atomic.Bool
+	busy             sync.Map
+	deliveries       atomic.Uint64
+	invalid          atomic.Uint64
+	stale            atomic.Uint64
+	waiting          atomic.Uint64
+	done             atomic.Uint64
+	confirmed        atomic.Uint64
+	failed           atomic.Uint64
+	contractRejected atomic.Uint64
+	online           atomic.Bool
 }
 
 func (w *Worker) Run(ctx context.Context) {
@@ -55,8 +61,14 @@ func (w *Worker) Ready() bool {
 
 func (w *Worker) Stats() model.WorkerStats {
 	return model.WorkerStats{
-		Deliveries: w.deliveries.Load(), Invalid: w.invalid.Load(), Stale: w.stale.Load(),
-		Waiting: w.waiting.Load(), AlreadyDone: w.done.Load(), Confirmed: w.confirmed.Load(), Errors: w.failed.Load(),
+		Deliveries:       w.deliveries.Load(),
+		Invalid:          w.invalid.Load(),
+		Stale:            w.stale.Load(),
+		Waiting:          w.waiting.Load(),
+		AlreadyDone:      w.done.Load(),
+		Confirmed:        w.confirmed.Load(),
+		Errors:           w.failed.Load(),
+		ContractRejected: w.contractRejected.Load(),
 	}
 }
 
@@ -104,6 +116,10 @@ func (w *Worker) process(ctx context.Context, hint model.Hint) error {
 	if err := g.Validate(); err != nil {
 		return err
 	}
+	if err := w.checkContract(*g); err != nil {
+		w.contractRejected.Add(1)
+		return err
+	}
 	sim := w.Devices[g.Simulator]
 	if sim == nil {
 		return model.Fail("configuration", "no simulator configured for this placement")
@@ -138,4 +154,22 @@ func (w *Worker) execute(ctx context.Context, sim Simulator, grant model.Grant) 
 		}
 	}
 	return sim.Apply(ctx, grant)
+}
+
+// checkContract enforces the release contract of this executor build. A legacy
+// release only understands the original single-class selector; when it meets a
+// combined cleanup it must fail loudly before touching the device so it can
+// never remove just one class or acknowledge a partial result as success. The
+// command stays granted and eligible for a modern owner (or a later retry) to
+// execute with the same authorization. Cancellation grants carry no physical
+// class selection and remain valid for every release.
+func (w *Worker) checkContract(g model.Grant) error {
+	if w.Contract != model.Legacy || g.Disposition != model.Cleanup || !g.Selector.Combined() {
+		return nil
+	}
+	w.Log.Warn("legacy executor refuses combined multi-class cleanup",
+		"device", g.DeviceID, "command", g.CommandID, "order", g.Order,
+		"owner", w.Consumer.Owner, "epoch", g.Epoch, "classes", len(g.Selector.Classes))
+	return model.Fail("contract_unsupported",
+		"legacy executor release cannot apply a combined cleanup with multiple sample class limits")
 }

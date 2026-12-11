@@ -121,6 +121,27 @@ func (c *Client) Move(ctx context.Context, change model.Cutover) ([]model.Moveme
 	return request[[]model.Movement](ctx, c, "POST", "/v1/cutovers", nil, change)
 }
 
+func (c *Client) RegisterGroup(ctx context.Context, in model.GroupInput) (model.DispatchGroup, error) {
+	return request[model.DispatchGroup](ctx, c, "POST", "/v1/groups", nil, in)
+}
+
+func (c *Client) Group(ctx context.Context, id string) (model.DispatchGroup, error) {
+	return request[model.DispatchGroup](ctx, c, "GET", "/v1/groups/"+id, nil, nil)
+}
+
+func (c *Client) Groups(ctx context.Context, cursor string, limit int) (model.Page[model.DispatchGroup], error) {
+	return request[model.Page[model.DispatchGroup]](ctx, c, "GET", "/v1/groups", pageQuery(cursor, limit), nil)
+}
+
+func (c *Client) GroupHandovers(ctx context.Context, id string, after int64, limit int) (model.Page[model.Handover], error) {
+	q := url.Values{"after": {strconv.FormatInt(after, 10)}, "limit": {strconv.Itoa(limit)}}
+	return request[model.Page[model.Handover]](ctx, c, "GET", "/v1/groups/"+id+"/handovers", q, nil)
+}
+
+func (c *Client) Handover(ctx context.Context, group string, in model.HandoverInput) (model.HandoverResult, error) {
+	return request[model.HandoverResult](ctx, c, "POST", "/v1/groups/"+group+"/handovers", nil, in)
+}
+
 func (c *Client) Submit(ctx context.Context, in model.Submit) (model.Submission, error) {
 	return request[model.Submission](ctx, c, "POST", "/v1/commands", nil, in)
 }

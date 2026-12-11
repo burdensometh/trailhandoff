@@ -33,6 +33,21 @@ func (s Coordinator) Routes() http.Handler {
 	mux.HandleFunc("GET /v1/lanes/{lane}/movements", handleValue(h, s.movements))
 	mux.HandleFunc("POST /v1/cutovers", handleRequest(h, s.move))
 
+	// Dispatch-group authority handovers. The same resource is exposed under
+	// the groups / dispatch-groups / crews nouns so duty-group clients using
+	// either vocabulary reach the same persisted boundary.
+	for _, prefix := range []string{"/v1/groups", "/v1/dispatch-groups", "/v1/crews"} {
+		mux.HandleFunc("POST "+prefix, s.registerGroupAny)
+		mux.HandleFunc("GET "+prefix, handleValue(h, s.groups))
+		mux.HandleFunc("GET "+prefix+"/{group}", handleValue(h, s.group))
+		mux.HandleFunc("GET "+prefix+"/{group}/handovers", handleValue(h, s.groupHandovers))
+		mux.HandleFunc("POST "+prefix+"/{group}/handovers", s.handoverPath)
+		mux.HandleFunc("POST "+prefix+"/{group}/handover", s.handoverPath)
+		mux.HandleFunc("POST "+prefix+"/{group}/authority", s.handoverPath)
+	}
+	mux.HandleFunc("POST /v1/handovers", s.handoverAny)
+	mux.HandleFunc("POST /v1/handover", s.handoverAny)
+
 	mux.HandleFunc("POST /v1/devices", handleRequest(h, s.registerDevice))
 	mux.HandleFunc("GET /v1/devices", handleValue(h, s.devices))
 	mux.HandleFunc("GET /v1/devices/{device}", handleValue(h, s.getDevice))

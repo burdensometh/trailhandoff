@@ -30,6 +30,13 @@ const (
 	MaxSequence = 1<<53 - 1
 	MaxSamples  = 4096
 	MaxMoves    = 32
+	MaxReason   = 256
+
+	// Authority roles describe the relationship a presented issuer has to
+	// the dispatch namespace resolved for a request.
+	AuthorityActive      = "active"      // current holder of a group's dispatch authority
+	AuthoritySuperseded  = "superseded"  // former seat of a group, fenced from new work
+	AuthorityIndependent = "independent" // no group handover: the issuer is its own channel
 )
 
 var namePattern = regexp.MustCompile("^[a-z0-9][a-z0-9._-]{0,63}$")
@@ -163,6 +170,8 @@ type Submit struct {
 	DeviceID string   `json:"device"`
 	Issuer   string   `json:"issuer"`
 	Key      string   `json:"key"`
+	Group    string   `json:"group,omitempty"`
+	GroupID  string   `json:"group_id,omitempty"`
 	Selector Selector `json:"selector"`
 }
 
@@ -174,7 +183,28 @@ func (s Submit) Validate() error {
 			return err
 		}
 	}
+	if s.Group != "" {
+		if err := Name(s.Group, "group id"); err != nil {
+			return err
+		}
+	}
+	if s.GroupID != "" {
+		if err := Name(s.GroupID, "group id"); err != nil {
+			return err
+		}
+	}
+	if s.Group != "" && s.GroupID != "" && s.Group != s.GroupID {
+		return Fail("invalid", "group and group_id must name the same dispatch group")
+	}
 	return s.Selector.Validate()
+}
+
+// RequestGroup returns the explicitly named dispatch group, if any.
+func (s Submit) RequestGroup() string {
+	if s.Group != "" {
+		return s.Group
+	}
+	return s.GroupID
 }
 
 func (s Submit) Fingerprint() string {
@@ -182,9 +212,26 @@ func (s Submit) Fingerprint() string {
 	return Digest(data)
 }
 
+// RequestFingerprint identifies the cleanup request independently of which
+// duty seat presents it. A group handover changes the issuer identity but
+// not the logical request, so retries across a handover must compare equal
+// canonical fingerprints while a changed device or selector still conflicts.
+func (s Submit) RequestFingerprint() string {
+	canonical := struct {
+		DeviceID string   `json:"device"`
+		Key      string   `json:"key"`
+		Selector Selector `json:"selector"`
+	}{s.DeviceID, s.Key, s.Selector}
+	data, _ := json.Marshal(canonical)
+	return Digest(data)
+}
+
 type Submission struct {
-	Command  Command `json:"command"`
-	Replayed bool    `json:"replayed"`
+	Command        Command `json:"command"`
+	Replayed       bool    `json:"replayed"`
+	Group          string  `json:"group,omitempty"`
+	Authority      string  `json:"authority,omitempty"`
+	ResolvedIssuer string  `json:"resolved_issuer,omitempty"`
 }
 
 type Command struct {
@@ -192,6 +239,7 @@ type Command struct {
 	DeviceID  string        `json:"device"`
 	LaneID    string        `json:"lane"`
 	Issuer    string        `json:"issuer"`
+	GroupID   string        `json:"group,omitempty"`
 	Key       string        `json:"key"`
 	Selector  Selector      `json:"selector"`
 	Order     int64         `json:"order"`

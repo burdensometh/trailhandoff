@@ -35,6 +35,16 @@ case "${1:-verify}" in
     ;;
   status) compose ps -a ;;
   logs) compose logs --no-color api sim-alpha sim-beta legacy modern issuer-a issuer-b ;;
+  handoff)
+    # Runs the dispatch-group handover witness against a stack left up by
+    # `verify`, then restarts the coordinator to prove the boundary survives
+    # a coordination-service restart.
+    : "${COMPOSE_PROJECT_NAME:?set the same project name used for the verify run}"
+    export TRAIL_TEST_CONTROLS=true
+    compose run --rm --no-deps witness /verify/handoff.py handoff
+    compose restart api
+    compose run --rm --no-deps witness /verify/handoff.py restart
+    ;;
   down) compose down --volumes --remove-orphans ;;
-  *) printf '%s\n' 'usage: sh verify/topology.sh [verify|status|logs|down]' >&2; exit 2 ;;
+  *) printf '%s\n' 'usage: sh verify/topology.sh [verify|status|logs|handoff|down]' >&2; exit 2 ;;
 esac

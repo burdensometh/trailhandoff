@@ -77,7 +77,7 @@ type scanner interface {
 
 const fields = `id, device_id, lane_id, issuer, request_key, class, through_sequence, device_order, state,
 	COALESCE(token,''), COALESCE(grant_owner,''), COALESCE(grant_epoch,0), COALESCE(disposition,''), issued_at,
-	receipt, created_at, updated_at, fingerprint`
+	receipt, created_at, updated_at, fingerprint, group_id`
 
 type commandRow struct {
 	Command     model.Command
@@ -93,7 +93,7 @@ func readCommand(row scanner) (commandRow, error) {
 	var raw []byte
 	err := row.Scan(&c.ID, &c.DeviceID, &c.LaneID, &c.Issuer, &c.Key, &c.Selector.Class, &c.Selector.Through,
 		&c.Order, &c.Status, &found.Token, &grant.Owner, &grant.Epoch, &grant.Disposition, &timeValue,
-		&raw, &c.CreatedAt, &c.UpdatedAt, &found.Fingerprint)
+		&raw, &c.CreatedAt, &c.UpdatedAt, &found.Fingerprint, &c.GroupID)
 	if err != nil {
 		return found, err
 	}

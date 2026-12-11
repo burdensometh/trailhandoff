@@ -31,6 +31,8 @@ Operator and issuer commands:
   lane                     show lane pressure and movement history
   readiness                review pending heads across a stable route epoch
   move                     conditional one- or multi-lane cutover
+  handover                 transfer one duty group's dispatch authority to a new issuer
+  groups                   list dispatch groups or show one group and its handover history
   import                   submit a newline-delimited request file
   export                   export coordinator command pages
   audit                    compare coordinator records with physical receipts
@@ -98,6 +100,10 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		run = c.readiness
 	case "move":
 		run = c.move
+	case "handover":
+		run = c.handover
+	case "groups":
+		run = c.groups
 	case "import":
 		run = c.importRequests
 	case "export":

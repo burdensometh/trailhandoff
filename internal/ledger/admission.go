@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 
@@ -48,24 +49,67 @@ func (s *Store) Submit(ctx context.Context, in model.Submit) (model.Submission, 
 		return model.Submission{}, err
 	}
 	var result model.Submission
-	fingerprint := in.Fingerprint()
+	// The stored fingerprint excludes the presenting seat so a retry made by
+	// the successor duty operator after a handover is the same logical request.
+	fingerprint := in.RequestFingerprint()
 	err := transact(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		// Serialize the replay key across devices before consuming a device order.
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,155))", in.Issuer+":"+in.Key); err != nil {
+		namespace, role, err := resolveSubmitNamespace(ctx, tx, in)
+		if err != nil {
 			return err
 		}
-		found, err := readCommand(tx.QueryRow(ctx,
-			"SELECT "+fields+" FROM commands WHERE issuer=$1 AND request_key=$2", in.Issuer, in.Key))
-		switch {
-		case err == nil:
+		// Serialize the replay namespace key before consuming a device order.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,155))",
+			namespace+":"+in.Key); err != nil {
+			return err
+		}
+
+		var found commandRow
+		replay := false
+		if role == model.AuthorityIndependent {
+			row, err := readCommand(tx.QueryRow(ctx,
+				"SELECT "+fields+" FROM commands WHERE issuer=$1 AND request_key=$2", in.Issuer, in.Key))
+			switch {
+			case err == nil:
+				found, replay = row, true
+			case !errors.Is(err, pgx.ErrNoRows):
+				return err
+			}
+		} else {
+			row, err := findGroupCommand(ctx, tx, namespace, in.Key)
+			switch {
+			case err == nil:
+				found, replay = row, true
+			case !errors.Is(err, pgx.ErrNoRows):
+				return err
+			}
+		}
+
+		if replay {
 			if fingerprint != found.Fingerprint {
 				return model.Fail("conflict", "request key is already bound to a different cleanup")
 			}
-			result = model.Submission{Command: found.Command, Replayed: true}
+			result = model.Submission{
+				Command:        found.Command,
+				Replayed:       true,
+				Group:          namespace,
+				Authority:      role,
+				ResolvedIssuer: found.Command.Issuer,
+			}
 			return nil
-		case !errors.Is(err, pgx.ErrNoRows):
-			return err
 		}
+
+		// A seat that a handover has superseded may still replay its old keys
+		// (handled above), but it must not admit new work under the group name.
+		if role == model.AuthoritySuperseded {
+			var active string
+			if e := tx.QueryRow(ctx, "SELECT active_issuer FROM dispatch_groups WHERE id=$1", namespace).Scan(&active); e != nil {
+				return e
+			}
+			return model.Fail("authority_transferred", fmt.Sprintf(
+				"issuer %q no longer holds dispatch authority for group %q; the active issuer is %q",
+				in.Issuer, namespace, active))
+		}
+
 		var lane string
 		var order int64
 		err = tx.QueryRow(ctx, `UPDATE devices SET admitted=admitted+1
@@ -89,13 +133,16 @@ func (s *Store) Submit(ctx context.Context, in model.Submit) (model.Submission, 
 			return err
 		}
 		inserted, err := readCommand(tx.QueryRow(ctx, `INSERT INTO commands
-			(id, device_id, lane_id, issuer, request_key, fingerprint, class, through_sequence, device_order, state)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'queued') RETURNING `+fields,
-			id, in.DeviceID, lane, in.Issuer, in.Key, fingerprint, in.Selector.Class, in.Selector.Through, order))
+			(id, device_id, lane_id, issuer, group_id, request_key, fingerprint, class, through_sequence, device_order, state)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'queued') RETURNING `+fields,
+			id, in.DeviceID, lane, in.Issuer, namespace, in.Key, fingerprint,
+			in.Selector.Class, in.Selector.Through, order))
 		if err != nil {
 			return err
 		}
 		result.Command = inserted.Command
+		result.Group = namespace
+		result.Authority = role
 		return note(ctx, tx, id, "submitted", in.Issuer, "", 0)
 	})
 	return result, err
@@ -116,7 +163,16 @@ func (s *Store) Revoke(ctx context.Context, id string, in model.Revoke) (model.C
 		}
 		result = found.Command
 		if result.Issuer != in.Issuer {
-			return model.Fail("forbidden", "only the original issuer may revoke this command")
+			// A handover transfers the group's dispatch authority: the current
+			// active seat may cancel the group's still-revocable backlog even
+			// though the command was originally admitted by an earlier shift.
+			allowed, err := issuerHoldsGroupAuthority(ctx, tx, found.Command.GroupID, in.Issuer)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return model.Fail("forbidden", "only the original issuer or the current dispatch-group authority may revoke this command")
+			}
 		}
 		switch result.Status {
 		case model.Cancelled, model.RevokePending:

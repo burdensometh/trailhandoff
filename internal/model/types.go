@@ -200,6 +200,11 @@ type Command struct {
 	Receipt   *Receipt      `json:"receipt,omitempty"`
 	CreatedAt time.Time     `json:"created_at"`
 	UpdatedAt time.Time     `json:"updated_at"`
+
+	// Details is a read-projection pointer to the bounded deletion-detail
+	// resource when a regular report externalized a long removed list. It is
+	// never part of the sealed Receipt and is not persisted by the ledger.
+	Details *Detail `json:"details,omitempty"`
 }
 
 type GrantSummary struct {
@@ -422,6 +427,11 @@ type Receipt struct {
 	GrantDigest  string    `json:"grant_digest"`
 	EffectDigest string    `json:"effect_digest"`
 	RecordedAt   time.Time `json:"recorded_at"`
+
+	// Details is populated only by bounded HTTP projections of a long
+	// receipt; the sealed, persisted and journaled Receipt always leaves it
+	// nil so Seal/Verify commitments are unaffected.
+	Details *Detail `json:"details,omitempty"`
 }
 
 func (r Receipt) Seal() Receipt {

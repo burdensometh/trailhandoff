@@ -90,7 +90,27 @@ func (c *Client) Authorize(ctx context.Context, in model.Authorize) (model.Grant
 }
 
 func (c *Client) Receipt(ctx context.Context, device, command string) (model.Receipt, error) {
-	return request[model.Receipt](ctx, c, "GET", "/v1/journals/"+device+"/receipts/"+command, nil, nil)
+	// Executor recovery and trace witness need the complete sealed list even
+	// when a regular duty report would externalize it.
+	query := url.Values{}
+	query.Set("full", "1")
+	return request[model.Receipt](ctx, c, "GET", "/v1/journals/"+device+"/receipts/"+command, query, nil)
+}
+
+func (c *Client) ReceiptDetails(ctx context.Context, device, command, cursor string, limit int) (model.Detail, error) {
+	if limit <= 0 {
+		limit = model.DetailDefaultLimit
+	}
+	query := pageQuery(cursor, limit)
+	return request[model.Detail](ctx, c, "GET", "/v1/journals/"+device+"/receipts/"+command+"/details", query, nil)
+}
+
+func (c *Client) CommandDetails(ctx context.Context, command, cursor string, limit int) (model.Detail, error) {
+	if limit <= 0 {
+		limit = model.DetailDefaultLimit
+	}
+	query := pageQuery(cursor, limit)
+	return request[model.Detail](ctx, c, "GET", "/v1/commands/"+command+"/details", query, nil)
 }
 
 func (c *Client) Receipts(ctx context.Context, device string, start, end int64, limit int) (model.Page[model.Receipt], error) {
@@ -98,6 +118,8 @@ func (c *Client) Receipts(ctx context.Context, device string, start, end int64, 
 	query.Set("from", strconv.FormatInt(start, 10))
 	query.Set("through", strconv.FormatInt(end, 10))
 	query.Set("limit", strconv.Itoa(limit))
+	// Reconciliation verifies the sealed receipt digest over the full list.
+	query.Set("full", "1")
 	return request[model.Page[model.Receipt]](ctx, c, "GET", "/v1/journals/"+device+"/receipts", query, nil)
 }
 

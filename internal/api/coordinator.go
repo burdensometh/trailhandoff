@@ -36,11 +36,12 @@ func (s Coordinator) Routes() http.Handler {
 	mux.HandleFunc("POST /v1/devices", handleRequest(h, s.registerDevice))
 	mux.HandleFunc("GET /v1/devices", handleValue(h, s.devices))
 	mux.HandleFunc("GET /v1/devices/{device}", handleValue(h, s.getDevice))
-	mux.HandleFunc("GET /v1/devices/{device}/commands", handleValue(h, s.commands))
+	mux.HandleFunc("GET /v1/devices/{device}/commands", s.commandsReport)
 	mux.HandleFunc("GET /v1/devices/{device}/audit", handleValue(h, s.audit))
 
-	mux.HandleFunc("POST /v1/commands", handleRequest(h, s.submit))
-	mux.HandleFunc("GET /v1/commands/{id}", handleValue(h, s.command))
+	mux.HandleFunc("POST /v1/commands", s.submitReport)
+	mux.HandleFunc("GET /v1/commands/{id}", s.commandReport)
+	mux.HandleFunc("GET /v1/commands/{id}/details", handleValue(h, s.commandDetails))
 	mux.HandleFunc("GET /v1/commands/{id}/history", handleValue(h, s.history))
 	mux.HandleFunc("POST /v1/commands/{id}/revoke", handleRequest(h, s.revoke))
 

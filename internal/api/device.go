@@ -28,8 +28,9 @@ func (s DeviceServer) Routes() http.Handler {
 	})
 	mux.HandleFunc("POST /internal/seed", h.internal(handleRequest(h, s.seed)))
 	mux.HandleFunc("POST /internal/apply", h.internal(handleRequest(h, s.apply)))
-	mux.HandleFunc("GET /v1/journals/{device}/receipts/{id}", handleValue(h, s.receipt))
-	mux.HandleFunc("GET /v1/journals/{device}/receipts", handleValue(h, s.receipts))
+	mux.HandleFunc("GET /v1/journals/{device}/receipts/{id}/details", handleValue(h, s.receiptDetails))
+	mux.HandleFunc("GET /v1/journals/{device}/receipts/{id}", s.receiptReport)
+	mux.HandleFunc("GET /v1/journals/{device}/receipts", s.receiptsReport)
 	mux.HandleFunc("GET /v1/journals/{device}/metrics", handleValue(h, s.metrics))
 	mux.HandleFunc("GET /v1/journals/{device}/inventory", handleValue(h, s.inventory))
 	if s.Store.Gates.Enabled() {

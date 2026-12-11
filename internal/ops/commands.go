@@ -28,6 +28,7 @@ Operator and issuer commands:
   issue                    submit one cleanup
   revoke                   cancel a still-revocable command
   show                     show coordinator state and optional history
+  details                  page through a terminal cleanup's full removal detail and verify its digest
   lane                     show lane pressure and movement history
   readiness                review pending heads across a stable route epoch
   move                     conditional one- or multi-lane cutover
@@ -92,6 +93,8 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		run = c.revoke
 	case "show":
 		run = c.show
+	case "details":
+		run = c.details
 	case "lane":
 		run = c.lane
 	case "readiness":

@@ -164,3 +164,69 @@ func (s *Store) Apply(ctx context.Context, grant model.Grant) (model.Receipt, er
 	}
 	return result, s.Gates.Wait(ctx, grant.DeviceID, grant.Order, AfterCommit)
 }
+
+// Seal moves the confirmed command prefix through order `through` out of the
+// hot journal into a sealed segment. The prefix remains queryable with its
+// original receipts; only the physical hot file is shortened. Appends can
+// continue while the segment file is being materialized.
+func (s *Store) Seal(id string, through int64) (SealReport, error) {
+	if err := model.Name(id, "device"); err != nil {
+		return SealReport{}, err
+	}
+	if through < 1 || through > model.MaxSequence {
+		return SealReport{}, model.Fail("invalid", "seal order must be a positive supported sequence")
+	}
+	dir := filepath.Join(s.root.Name())
+	for attempt := 0; attempt < sealTries; attempt++ {
+		// Phase one: snapshot the prefix under the cell lock, then release it so
+		// new command frames can append while the segment is being written.
+		var (
+			j    *journal
+			snap *prefixSnapshot
+		)
+		err := s.withCell(id, nil, func(c *cell) error {
+			j = c.journal
+			if through > int64(len(j.receipts)) {
+				return model.Fail("invalid", "seal order is ahead of the confirmed journal head")
+			}
+			if through <= j.sealedThrough {
+				return model.Fail("conflict", "that prefix is already sealed")
+			}
+			removeStaleTemps(dir, id)
+			snapshot, err := j.snapshotPrefix(through)
+			if err != nil {
+				return err
+			}
+			snap = snapshot
+			return nil
+		})
+		if err != nil {
+			return SealReport{}, err
+		}
+		// Segment materialization happens without holding the cell lock; the
+		// snapshot's split offset stays valid because journals are append-only.
+		tempSegment, err := j.writeSegment(dir, snap)
+		if err != nil {
+			return SealReport{}, err
+		}
+		// Phase two: publish the segment and swap the hot journal under the lock.
+		var report SealReport
+		err = s.withCell(id, nil, func(c *cell) error {
+			var commitErr error
+			report, commitErr = c.journal.commitSeal(dir, snap, tempSegment)
+			if commitErr != nil && model.Code(commitErr) != "conflict" {
+				c.unusable = commitErr
+			}
+			return commitErr
+		})
+		if err == nil {
+			s.log.Info("sealed device journal prefix", "device", id, "segment", report.Segment,
+				"through", report.SealedThrough, "sealed_bytes", report.SealedBytes, "hot_bytes", report.HotBytes)
+			return report, nil
+		}
+		if model.Code(err) != "conflict" {
+			return SealReport{}, err
+		}
+	}
+	return SealReport{}, model.Fail("conflict", "seal could not complete under concurrent prefix movement")
+}

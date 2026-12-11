@@ -83,6 +83,9 @@ type DeviceMetrics struct {
 	Cancelled     int64  `json:"cancelled"`
 	Replays       uint64 `json:"replays"`
 	JournalBytes  int64  `json:"journal_bytes"`
+	SealedBytes   int64  `json:"sealed_bytes"`
+	SealedThrough int64  `json:"sealed_through"`
+	Segments      int    `json:"segments"`
 	TailRecovered int64  `json:"tail_recovered"`
 }
 

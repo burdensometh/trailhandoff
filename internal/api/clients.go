@@ -109,6 +109,14 @@ func (c *Client) Apply(ctx context.Context, grant model.Grant) (model.Receipt, e
 	return request[model.Receipt](ctx, c, "POST", "/internal/apply", nil, grant)
 }
 
+// Seal asks a simulator to move a confirmed hot-journal prefix into a sealed
+// segment. SealReport is intentionally untyped at the client boundary so old
+// coordinator builds do not need to know the storage-level report shape.
+func (c *Client) Seal(ctx context.Context, device string, through int64) (map[string]any, error) {
+	body := map[string]any{"device": device, "through": through}
+	return request[map[string]any](ctx, c, "POST", "/internal/seal", nil, body)
+}
+
 func (c *Client) Lane(ctx context.Context, lane string) (model.Lane, error) {
 	return request[model.Lane](ctx, c, "GET", "/v1/lanes/"+lane, nil, nil)
 }

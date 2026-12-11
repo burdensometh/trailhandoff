@@ -20,6 +20,23 @@ type DeviceServer struct {
 	Key       string
 }
 
+// SealRequest names the confirmed order through which the hot journal prefix
+// is handed off to a sealed segment.
+type SealRequest struct {
+	Device  string `json:"device"`
+	Through int64  `json:"through"`
+}
+
+func (r SealRequest) Validate() error {
+	if err := model.Name(r.Device, "device"); err != nil {
+		return err
+	}
+	if r.Through < 1 || r.Through > model.MaxSequence {
+		return model.Fail("invalid", "through must be a positive supported sample sequence")
+	}
+	return nil
+}
+
 func (s DeviceServer) Routes() http.Handler {
 	mux := http.NewServeMux()
 	h := handler{log: s.Log, key: s.Key}
@@ -28,6 +45,7 @@ func (s DeviceServer) Routes() http.Handler {
 	})
 	mux.HandleFunc("POST /internal/seed", h.internal(handleRequest(h, s.seed)))
 	mux.HandleFunc("POST /internal/apply", h.internal(handleRequest(h, s.apply)))
+	mux.HandleFunc("POST /internal/seal", h.internal(handleRequest(h, s.seal)))
 	mux.HandleFunc("GET /v1/journals/{device}/receipts/{id}", handleValue(h, s.receipt))
 	mux.HandleFunc("GET /v1/journals/{device}/receipts", handleValue(h, s.receipts))
 	mux.HandleFunc("GET /v1/journals/{device}/metrics", handleValue(h, s.metrics))
@@ -42,6 +60,13 @@ func (s DeviceServer) Routes() http.Handler {
 
 func (s DeviceServer) seed(_ *http.Request, in model.Seed) (model.DeviceMetrics, error) {
 	return s.Store.Seed(in)
+}
+
+func (s DeviceServer) seal(_ *http.Request, in SealRequest) (device.SealReport, error) {
+	if err := in.Validate(); err != nil {
+		return device.SealReport{}, err
+	}
+	return s.Store.Seal(in.Device, in.Through)
 }
 
 func (s DeviceServer) apply(r *http.Request, in model.Grant) (model.Receipt, error) {

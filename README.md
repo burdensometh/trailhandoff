@@ -28,6 +28,15 @@ One transaction changes the lane owner and increments its epoch. Multi-lane move
 
 A coordinator terminal result names the exact physical receipt. Physical receipt and inventory APIs remain independently queryable when the coordinator's data is unavailable. The offline `journal` command can show a stopped simulator's physical state or stream receipts. Opening an active volume offline is rejected while the simulator holds its lock. The application repairs only an incomplete trailing frame on controlled reopen. Complete invalid frames make the affected device unavailable; other devices can proceed.
 
+## Hot-journal sealing
+
+A device journal grows one checksummed frame per physical outcome. To keep the hot journal bounded, a simulator can hand a confirmed command prefix off to a sealed segment with `POST /internal/seal` (or the `seal` CLI). The prefix moves out of the hot journal into a read-only `{device}.trail.seg-N` file; the hot journal keeps its seed, a seal marker naming the segment and its chained prefix digest, and only frames after the sealed boundary.
+
+Sealing preserves every existing contract. Receipts for sealed cleanup and cancellation commands are still served by the same command lookup and return the identical receipt entity; the receipts window spans segments and the hot tail transparently. A duplicate grant for a sealed command still claims the original receipt through the replay path, including when the old executor re-sends it after sealing. Replay frames can arrive late and are kept queryable; a prefix whose replays interleave with later commands is refused until it settles, so no observation is stranded behind a marker.
+
+The operation runs in two phases so appends continue while the segment is materialized: a prefix snapshot under the per-device lock, segment writing outside the lock, then an atomic hot-journal swap back under the lock. A conflict while another seal advances the boundary is retried. On reopen, sealed segments are replayed before the hot journal, so the confirmed prefix and the command head are never lost and continuation never restarts numbering at one. If a crash lands after the segment is durable but before the hot swap, reopen finishes the pending swap, including repairing an incomplete trailing frame. Each segment carries a header with seed, inventory and chained prefix digests plus frame and byte counts; a checksum or digest mismatch makes the device unavailable rather than serving forged state. The offline `journal` and `verify-volume` commands follow segments and the hot journal together and report the same head, receipts and digests as the live simulator.
+
+
 ## Common endpoints
 
 | Endpoint | Result |

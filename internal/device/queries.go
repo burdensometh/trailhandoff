@@ -1,16 +1,24 @@
 package device
 
 import (
+	"os"
 	"sort"
 
 	"trailhandoff/internal/model"
 )
 
 func metrics(j *journal) model.DeviceMetrics {
+	var sealedBytes int64
+	for _, path := range j.segments {
+		if info, err := os.Stat(path); err == nil {
+			sealedBytes += info.Size()
+		}
+	}
 	return model.DeviceMetrics{
 		DeviceID: j.id, Order: int64(len(j.receipts)), Retained: len(j.seed.Samples) - len(j.removedAt),
 		Removed: len(j.removedAt), Applied: j.applied, Cancelled: j.cancelled, Replays: j.replays,
-		JournalBytes: j.bytes, TailRecovered: j.tailRecovered,
+		JournalBytes: j.bytes, SealedBytes: sealedBytes, SealedThrough: j.sealedThrough,
+		Segments: len(j.segments), TailRecovered: j.tailRecovered,
 	}
 }
 

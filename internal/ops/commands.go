@@ -36,6 +36,7 @@ Operator and issuer commands:
   audit                    compare coordinator records with physical receipts
   fleet-audit              reconcile a roster with bounded parallelism
   inventory                read the physical retained-sample snapshot
+  seal                     move a confirmed journal prefix into a sealed segment
   monitor                  report changing device and lane progress
   trace                    show command, route and physical receipt together
 
@@ -106,6 +107,8 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		run = c.audit
 	case "inventory":
 		run = c.inventory
+	case "seal":
+		run = c.seal
 	case "monitor":
 		run = c.monitor
 	case "trace":
